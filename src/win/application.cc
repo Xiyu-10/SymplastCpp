@@ -1,10 +1,8 @@
-#include <symplast/symplast.hpp>
+#include <optional>
+#include <symplast/application.hpp>
 #include <symplast/utils.hpp>
 
 #include <cstdio>
-#include <memory>
-#include <stdexcept>
-#include <string>
 
 #include <windows.h>
 #include <winuser.h>
@@ -14,9 +12,12 @@
 
 #include <WebView2.h>
 
+#include <wil/stl.h>
+
 using namespace Microsoft::WRL;
 
 symplast::Application *instance = nullptr;
+std::optional<int> exitCode = std::nullopt;
 
 struct symplast::ApplicationPlatformData {
   WNDCLASSEXW windowClass = {};
@@ -25,6 +26,9 @@ struct symplast::ApplicationPlatformData {
   ICoreWebView2Controller *controller = nullptr;
   ICoreWebView2 *webView = nullptr;
   std::wstring appName;
+  EventRegistrationToken webviewWebMessageReceivedERT;
+  HINSTANCE hInstance;
+  int nCmdShow;
 };
 
 LRESULT CALLBACK WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam) {
@@ -48,8 +52,7 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam) {
   return 0;
 }
 
-symplast::Application::Application(symplast::ApplicationOptions options,
-                                   ApplicationPlatformOptions platformOptions) {
+symplast::Application::Application(symplast::ApplicationOptions options) {
   if (instance != nullptr) {
     throw std::runtime_error(
         "'symplast::Application' should be only initialized once. If you want "
@@ -57,23 +60,29 @@ symplast::Application::Application(symplast::ApplicationOptions options,
         "get the instance, use 'symplast::Application::getInstance' instead.");
   }
   instance = this;
-  this->platformOptions = platformOptions;
-  platformData = std::make_unique<ApplicationPlatformData>();
-#ifdef _DEBUG
-  if (platformOptions.redirectStdio) {
+  this->options = options;
+  platformData = std::make_shared<ApplicationPlatformData>();
+
+  platformData->hInstance = GetModuleHandleW(NULL);
+
+  STARTUPINFO si = {sizeof(si)};
+  GetStartupInfo(&si);
+  platformData->nCmdShow =
+      (si.dwFlags & STARTF_USESHOWWINDOW) ? si.wShowWindow : SW_SHOWDEFAULT;
+
+  if (options.win32_redirectStdio) {
     if (AttachConsole(ATTACH_PARENT_PROCESS)) {
       FILE *fp;
       freopen_s(&fp, "CONOUT$", "w", stdout);
       freopen_s(&fp, "CONOUT$", "w", stderr);
     }
   }
-#endif
 
   WNDCLASSEXW &wc = platformData->windowClass;
   wc.cbSize = sizeof(WNDCLASSEX);
   wc.style = CS_HREDRAW | CS_VREDRAW;
   wc.lpfnWndProc = WndProc;
-  wc.hInstance = platformOptions.hInstance;
+  wc.hInstance = platformData->hInstance;
   wc.hCursor = LoadCursor(nullptr, IDC_ARROW);
   wc.hbrBackground = (HBRUSH)(COLOR_WINDOW + 1);
   platformData->className = utils::utf8ToWide(options.name);
@@ -83,13 +92,17 @@ symplast::Application::Application(symplast::ApplicationOptions options,
 };
 
 int symplast::Application::exec() {
+  SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+  auto flags = WS_OVERLAPPEDWINDOW;
+  if (options.desktopOptions.frameless)
+    flags &= ~WS_THICKFRAME;
   HWND hWnd = CreateWindowExW(
       0, platformData->className.c_str(), platformData->appName.c_str(),
       WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT, 1024, 768, nullptr,
-      nullptr, platformOptions.hInstance, nullptr);
+      nullptr, platformData->hInstance, nullptr);
   if (!hWnd)
     return 1;
-  ShowWindow(hWnd, platformOptions.nCmdShow);
+  ShowWindow(hWnd, platformData->nCmdShow);
   UpdateWindow(hWnd);
 
   CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
@@ -116,6 +129,25 @@ int symplast::Application::exec() {
                       platformData->controller->get_CoreWebView2(
                           &platformData->webView);
 
+                      auto webview = platformData->webView;
+
+                      webview->add_WebMessageReceived(
+                          Microsoft::WRL::Callback<
+                              ICoreWebView2WebMessageReceivedEventHandler>(
+                              [&](ICoreWebView2 *sender,
+                                  ICoreWebView2WebMessageReceivedEventArgs
+                                      *args) -> HRESULT {
+                                wil::unique_cotaskmem_string s;
+                                args->TryGetWebMessageAsString(&s);
+                                if (s.is_valid()) {
+                                } else
+                                  return S_OK;
+
+                                return S_OK;
+                              })
+                              .Get(),
+                          &platformData->webviewWebMessageReceivedERT);
+
                       RECT rc;
                       GetClientRect(hWnd, &rc);
                       platformData->controller->put_Bounds(rc);
@@ -131,6 +163,8 @@ int symplast::Application::exec() {
 
   MSG msg;
   while (GetMessage(&msg, nullptr, 0, 0)) {
+    if (exitCode.has_value())
+      break;
     TranslateMessage(&msg);
     DispatchMessage(&msg);
   }
@@ -139,7 +173,7 @@ int symplast::Application::exec() {
 
   CoUninitialize();
 
-  return (int)msg.wParam;
+  return exitCode.value_or((int)msg.wParam);
 }
 
 symplast::Application::~Application() {}
@@ -154,3 +188,5 @@ void symplast::Application::navigate(std::string url) {
 }
 
 symplast::Application *symplast::Application::getInstance() { return instance; }
+
+void symplast::Application::exit(int code) { exitCode = code; }

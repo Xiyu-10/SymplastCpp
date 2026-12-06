@@ -32,4 +32,13 @@ function(symplast_link_webview2 TARGET_NAME WEBVIEW2_VERSION)
         shlwapi
         version
     )
+
+    FetchContent_Declare(
+        wil
+        GIT_REPOSITORY https://github.com/microsoft/wil
+        GIT_TAG v1.0.260126.7
+    )
+    set(WIL_BUILD_TESTS FALSE)
+    FetchContent_MakeAvailable(wil)
+    target_link_libraries(${TARGET_NAME} PRIVATE WIL::WIL)
 endfunction()

@@ -3,6 +3,10 @@ add_executable(symplast_example_basic
     main.cc
 )
 
+target_link_options(symplast_example_basic PRIVATE
+    $<$<CXX_COMPILER_ID:MSVC>:/ENTRY:mainCRTStartup>
+)
+
 target_link_libraries(symplast_example_basic
     PRIVATE
         symplast::symplast

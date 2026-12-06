@@ -1,20 +1,9 @@
 #include "symplast/symplast.hpp"
 #include <iostream>
+#include <ostream>
 
-#if defined(WIN32)
-int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance,
-                    PWSTR pCmdLine, int nCmdShow)
-#else
-int main()
-#endif
-{
-#if defined(WIN32)
-  symplast::Application app({"Symplast Example"},
-                            {hInstance, hPrevInstance, pCmdLine, nCmdShow});
-
-#else
-  symplast::Application app({"Symplast Example"});
-#endif
+int main(int argc, char **argv) {
+  symplast::Application app({.name = "Symplast Example"});
   app.ready.subscribe([&]() {
     std::cout << "Ready!" << std::endl;
     app.navigate(

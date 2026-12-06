@@ -29,7 +29,9 @@ set(SYMPLAST_SOURCE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/src/win)
 endif()
 add_library(symplast ${SYMPLAST_LIB_TYPE}
     ${SYMPLAST_SOURCE_DIR}/application.cc
-    src/win/utils.cc
+    ${SYMPLAST_SOURCE_DIR}/utils.cc
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/common/url.cc
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/common/symbuf/symbuf.cc
 )
 
 # Namespaced alias for consumption (downstream always links symplast::symplast)
@@ -47,6 +49,9 @@ target_include_directories(symplast
 
 target_compile_features(symplast PUBLIC cxx_std_20)
 
+# ---------------------------------------------------------------------------
+# Dependencies
+# ---------------------------------------------------------------------------
 if(WIN32)
     message(STATUS "Platform: Windows, Backend: WebView2")
     include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/backends/webview2.cmake)
@@ -122,4 +127,31 @@ option(SYMPLAST_BUILD_EXAMPLES "Build examples" ${MAIN_PROJECT})
 
 if(SYMPLAST_BUILD_EXAMPLES)
     add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/examples/basic)
+endif()
+
+# ---------------------------------------------------------------------------
+# Tests
+# --------------------------------------------------------------------------- 
+option(SYMPLAST_BUILD_TESTS "Build tests" ${MAIN_PROJECT})
+
+if(SYMPLAST_BUILD_TESTS)
+    enable_testing()
+    include(FetchContent)
+    FetchContent_Declare(
+        gtest
+        GIT_REPOSITORY https://github.com/google/googletest
+        GIT_TAG v1.18.0
+    )
+    FetchContent_MakeAvailable(
+        gtest
+    )
+
+    add_executable(symplast_tests ${CMAKE_CURRENT_SOURCE_DIR}/tests/url.cc
+        tests/buf.cc)
+    target_link_libraries(symplast_tests PRIVATE GTest::gtest_main)
+    target_link_libraries(symplast_tests PRIVATE symplast::symplast)
+
+    include(GoogleTest)
+
+    gtest_discover_tests(symplast_tests)
 endif()
